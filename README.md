@@ -1,4 +1,4 @@
-# Скиллы и плагины для ChatGPT и Codex
+# Скиллы и плагины для ChatGPT, Codex и Grok
 
 [Готовые версии](https://github.com/ALEAX001/ai-skills/releases) · [Сообщить об ошибке](https://github.com/ALEAX001/ai-skills/issues) · [Шаблон проекта](projects/TEMPLATE.md)
 
@@ -8,12 +8,12 @@
 
 | Проект | Что умеет | Версия | Скачать |
 | --- | --- | --- | --- |
-| <img src="projects/pora/assets/bus.png" width="36" alt=""> **[Пора](projects/pora/)** | Показывает ближайшие автобусы в Москве и находит знакомые остановки по названию, адресу или координатам. | [1.5.0](https://github.com/ALEAX001/ai-skills/releases/tag/pora-v1.5.0) | [ZIP для установки](https://github.com/ALEAX001/ai-skills/releases/download/pora-v1.5.0/pora-1.5.0.zip) |
+| <img src="projects/pora/assets/bus.png" width="36" alt=""> **[Пора](projects/pora/)** | Показывает ближайшие автобусы в Москве и находит знакомые остановки по названию, адресу или координатам. | [1.5.0](https://github.com/ALEAX001/ai-skills/releases/tag/pora-v1.5.0) | [ChatGPT](https://github.com/ALEAX001/ai-skills/releases/download/pora-v1.5.0/pora-1.5.0.zip) · [Grok](https://github.com/ALEAX001/ai-skills/releases/download/pora-v1.5.0/pora-1.5.0-grok.zip) |
 
 ## Как скачать и обновить
 
 1. Откройте страницу нужного проекта и проверьте, где он работает.
-2. Перейдите к выпуску по ссылке на странице проекта. В разделе **Assets** выберите файл с названием проекта и номером версии. Архив **Source code** содержит весь репозиторий.
+2. Перейдите к выпуску по ссылке на странице проекта. В разделе **Assets** выберите архив для своей платформы. Архив **Source code** содержит весь репозиторий.
 3. Следуйте инструкции по установке для выбранного проекта. Перед обновлением проверьте, как сохранить свои настройки.
 
 Если что-то не получается, укажите в обращении название проекта, версию и ожидаемый результат. Удалите из примеров адреса, контакты и другие личные данные.
