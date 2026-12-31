@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": {
+    "name": "ALEAX001"
+  },
+  "description": "Узнай, когда придет автобус в Москве. Назови остановку и куда едешь. Сохрани маршрут, и в следующий раз просто скажи «Пора».",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "capabilities": [],
+        "category": "Travel",
+        "composerIcon": "./assets/bus.png",
+        "defaultPrompt": [
+          "Настрой мой обычный маршрут.",
+          "Когда выходить к автобусу?",
+          "Покажи ближайшие автобусы на моей остановке."
+        ],
+        "developerName": "ALEAX001",
+        "displayName": "Пора",
+        "logo": "./assets/bus.png",
+        "longDescription": "Покажу ближайшие автобусы на твоей остановке — номера и время прибытия. Если время известно только по расписанию, отмечу это. Можно сохранить обычный маршрут или узнать, как уехать с другой остановки.",
+        "shortDescription": "Ближайшие автобусы"
+      }
+    }
+  },
+  "name": "pora",
+  "version": "1.4.1"
+}
