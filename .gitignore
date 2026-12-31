@@ -1,0 +1,35 @@
+# Личные настройки и ключи
+.env
+.env.*
+!.env.example
+*.local.json
+*.local.yaml
+*.local.yml
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.*
+private/
+.local/
+recent-v*.json
+
+# Окружение и временные файлы
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+node_modules/
+*.log
+.cache/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Готовые архивы размещаются в Releases
+dist/
+build/
+*.zip
+*.tar.gz
