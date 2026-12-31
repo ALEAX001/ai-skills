@@ -1,4 +1,4 @@
-"""On-demand Moscow departures. Only confirmed stop metadata can be remembered."""
+"""On-demand Moscow departures and a local index of city stop locations."""
 import json
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
@@ -20,6 +20,7 @@ API = "https://moscowtransport.app/api/stop_v2/"
 MAX_ARRIVALS = 3
 PROFILE = Path(__file__).resolve().parents[1] / "references" / "default-trip.json"
 MAX_RECENT = 5
+MAX_STOPS = 100
 ROUTE_LETTERS = str.maketrans("mceht", "мсент")
 SOURCE_RANK = {"forecast": 0, "schedule": 1, "unknown": 2}
 
@@ -67,10 +68,12 @@ def route_info(value):
     route, _ = get_json(base + "route_v3/" + uid, fresh=False)
     if route["id"] != uid or route["type"] != "bus":
         raise ValueError("Unexpected route")
-    return {"number": route["number"], "paths": [
+    result = {"number": route["number"], "paths": [
         {"to": path["endStopName"], "stops": [[s["name"], s["id"]]
          for s in sorted(path["stops"], key=lambda s: s["num"])]}
         for direction in route["directions"] for path in direction["routePaths"]]}
+    remember_stops(s for d in route["directions"] for p in d["routePaths"] for s in p["stops"])
+    return result
 
 
 def clock(instant):
@@ -109,8 +112,9 @@ def cache_file():
     return base / "pora" / "recent-v1.json"
 
 
-def plain_label(value):
-    if not isinstance(value, str) or not re.fullmatch(r'[\w .,"«»()№·—–-]{1,96}', value):
+def plain_label(value, *, location=False):
+    check = value.replace("/", "-") if location and isinstance(value, str) else value
+    if not isinstance(check, str) or not re.fullmatch(r'[\w .,"«»()№·—–-]{1,96}', check):
         raise ValueError("Invalid stop name or destination")
     if not value.strip() or re.search(r"\d{1,3}[.,]\d{4,}", value):
         raise ValueError("Invalid label")
@@ -139,22 +143,28 @@ def cache_record(record):
 
 
 def read_cache():
+    return read_items(cache_file(), MAX_RECENT, cache_record, 65536)
+
+
+def read_items(path, limit, validate, max_bytes):
     try:
-        path = cache_file()
-        if path.is_symlink() or path.parent.is_symlink() or path.stat().st_size > 65536:
+        if path.is_symlink() or path.parent.is_symlink() or path.stat().st_size > max_bytes:
             return []
         items = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(items, list) or len(items) > MAX_RECENT:
+        if not isinstance(items, list) or len(items) > limit:
             return []
-        return [cache_record(item) for item in items]
+        return [validate(item) for item in items]
     except (OSError, RuntimeError, TypeError, KeyError, ValueError, AttributeError):
         return []
 
 
 def write_cache(items):
+    return write_items(cache_file(), items[:MAX_RECENT])
+
+
+def write_items(path, items):
     temp = None
     try:
-        path = cache_file()
         if path.is_symlink() or path.parent.is_symlink():
             return False
         if not items:
@@ -166,7 +176,7 @@ def write_cache(items):
         with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8",
                                          delete=False) as handle:
             temp = Path(handle.name)
-            json.dump(items[:MAX_RECENT], handle, ensure_ascii=False)
+            json.dump(items, handle, ensure_ascii=False)
         os.replace(temp, path)
         return True
     except (OSError, RuntimeError, ValueError):
@@ -177,6 +187,81 @@ def write_cache(items):
                 temp.unlink(missing_ok=True)
             except OSError:
                 pass
+
+
+def stop_file():
+    # Keep city locations in the local user's cache, outside the installed plugin.
+    base = Path.home() / "AppData/Local/Temp/pora" if os.name == "nt" else cache_file().parent
+    return base / "stops-v1.json"
+
+
+def point(lat, lon):
+    if not (type(lat) in (float, int) and type(lon) in (float, int)
+            and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat or lon)):
+        raise ValueError("Invalid coordinates")
+    return lat, lon
+
+
+def stop_record(raw):
+    # Only public fields from the city feed. Never persist a query or a forecast.
+    lat, lon = point(raw["lat"], raw["lon"])
+    item = {"id": stop_key(raw), "name": plain_label(raw["name"], location=True),
+            "lat": lat, "lon": lon}
+    if raw.get("address"):
+        try:
+            item["address"] = plain_label(raw["address"], location=True)
+        except ValueError:
+            pass
+    return item
+
+
+def read_stops():
+    return read_items(stop_file(), MAX_STOPS, stop_record, 131072)
+
+
+def remember_stops(records):
+    fresh = {}
+    for raw in records:
+        try:
+            item = stop_record(raw)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue
+        fresh[item["id"]] = item
+    if not fresh:
+        return
+    old = read_stops()
+    for item in old:
+        current = fresh.setdefault(item["id"], item)
+        if "address" in item and (current["lat"], current["lon"]) == (item["lat"], item["lon"]):
+            current.setdefault("address", item["address"])
+    items = list(fresh.values())[:MAX_STOPS]
+    if items != old:
+        write_items(stop_file(), items)
+
+
+def place_words(text):
+    text = normalized_name(text).replace("\u0451", "е")
+    text = re.sub(r"^(?:до|к|от|на|у|из|с)\s+", "", text)
+    text = re.sub(r"^(?:станци[яию]\s+метро|м\.)\s*", "метро ", text)
+    text = re.sub(r"\b(?:д|дом)\.?\s*(?=\d)", "", text)
+    text = re.sub(r"\bул\.?(?=\W|$)|\bулиц[аыеу]\b", "улица", text)
+    text = re.sub(r"([сц]к|н|в)(?:ой|ую)\b", r"\1ая", text)
+    return set(re.findall(r"\w+(?:/\d+)?", text)) - {"г", "москва"}
+
+
+def find_stops(value):
+    items = read_stops()
+    if isinstance(value, str) and 0 < len(value) <= 160:
+        words = place_words(value)
+        return [s for s in items if words and any(
+            words <= place_words(label) for label in (s["name"], s.get("address", "")))]
+    if isinstance(value, list) and len(value) == 2:
+        lat, lon = point(*value)
+        for s in items:
+            dx = (s["lon"] - lon) * math.cos(math.radians(lat))
+            s["distance_m"] = round(111195 * math.hypot(s["lat"] - lat, dx))
+        return sorted(items, key=lambda s: s["distance_m"])[:5]
+    raise ValueError("Expected stop name, address or [lat, lon]")
 
 
 def metadata(status, **extra):
@@ -253,13 +338,39 @@ def read_stop(cfg, shared_routes=None):
             if type(trip) is int and trip > 0 and item.get("routePathId"):
                 key = (route, str(item["routePathId"]), trip)
             rows.append((uid, route, path.get("lastStopName"), when + seconds, walk, kind, key))
-    return raw.get("name"), when, rows
+    return raw.get("name"), when, rows, raw if "data" not in cfg else None
+
+
+def stop_labels(names):
+    """Distinguish same-name platforms without changing route matching or ETA order."""
+    groups = {}
+    for uid, name in names.items():
+        if not isinstance(name, str) or not name.strip():
+            continue
+        key = normalized_name(name).replace("\u0451", "е")
+        key, _, platform = key.partition("·")
+        key = key.strip()
+        code = re.fullmatch(r"(\d+)([a-zа-я]?)", platform.strip())
+        key = re.sub(r"(?<!\w)ул\.?(?=\s|,|$)", "улица", key)
+        key = re.sub(r"(?<!\w)пл\.?(?=\s|,|$)", "площадь", key)
+        # Prefer posted bay numbers when present. City IDs resolve ties.
+        sort_key = (int(code[1]), code[2]) if code else (math.inf, "")
+        groups.setdefault(key, []).append((*sort_key, -UUID(uid).int, uid))
+    # Number distinct city IDs before filtering. The labels are local to this
+    # set of platforms, not official stop numbers or a ranking of departures.
+    labels = {}
+    for key in sorted(groups):
+        if len(groups[key]) > 1:
+            for _, _, _, uid in sorted(groups[key]):
+                labels[uid] = f"Остановка {len(labels) + 1}"
+    return labels
 
 
 def display_line(row):
     suffix = {"forecast": "", "schedule": " (по расписанию)", "unknown": " (время примерное)"}
     arrival = "прибывает" if row.get("arriving") else row["arrival"][11:16]
-    return f"{row['bus']} — {arrival}{suffix[row['source']]}"
+    label = " · " + row["stop_label"] if row.get("stop_label") else ""
+    return f"{row['bus']} — {arrival}{suffix[row['source']]}{label}"
 
 
 def compact(rows):
@@ -296,6 +407,17 @@ def compact(rows):
 
 def arrivals(query, now=None):
     """Input times are Unix seconds. Walking, buffer and delay are minutes."""
+    if "find_stop" in query or "stop_cache" in query:
+        if len(query) != 1:
+            raise ValueError("Query stop locations separately")
+        if "find_stop" in query:
+            matches = find_stops(query["find_stop"])
+            return {"status": "matches" if matches else "cache_miss", "stops": matches}
+        if query["stop_cache"] == "list":
+            return {"status": "locations", "stops": read_stops()}
+        if query["stop_cache"] == "clear":
+            return {"status": "cleared" if write_items(stop_file(), []) else "cache_unavailable"}
+        raise ValueError("Use list or clear")
     if "cache" in query:
         if query["cache"] == "list":
             return metadata("recent", recent=read_cache())
@@ -335,6 +457,10 @@ def arrivals(query, now=None):
             allowed = effective_routes(stop, routes)
             requirements.append({"id": uid, "name": stop.get("name"), "url": source_url(uid),
                                  "routes": sorted(allowed) if allowed is not None else None})
+        labels = stop_labels({s["id"]: s["name"] for s in requirements})
+        for item in requirements:
+            if item["id"] in labels:
+                item["stop_label"] = labels[item["id"]]
         observed = query.get("observations", {})
         ids = {item["id"] for item in requirements}
         if not isinstance(observed, dict) or set(observed) - ids:
@@ -390,10 +516,13 @@ def arrivals(query, now=None):
     result = {"as_of": clock(at), "sources": {}, "problems": problems, "buses": []}
     candidates = []
     too_early = 0
-    for uid, (name, stamp, rows) in received.items():
+    locations = []
+    for uid, (name, stamp, rows, raw) in received.items():
         if not 0 <= at - stamp <= 60:
             problems.append({"stop": uid, "error": "Check freshness"})
             continue
+        if raw is not None:
+            locations.append(raw)
         result["sources"][uid] = {"name": name, "read_at": clock(stamp)}
         if confirmed[uid].get("name"):
             result["sources"][uid]["platform"] = confirmed[uid]["name"]
@@ -418,9 +547,20 @@ def arrivals(query, now=None):
                 too_early += 1
             else:
                 candidates.append(row)
+    remember_stops(locations)
     if network_error and not result["sources"]:
         result["status"] = "api_unavailable"
     result["buses"] = compact(candidates)
+    # Keep labels on partial results even if one of the requested boards failed.
+    names = {uid: cfg.get("name") or result["sources"].get(uid, {}).get("name")
+             for uid, cfg in confirmed.items()}
+    labels = stop_labels(names)
+    for uid, source in result["sources"].items():
+        if uid in labels:
+            source["stop_label"] = labels[uid]
+    for row in result["buses"]:
+        if row["id"] in labels:
+            row["stop_label"] = labels[row["id"]]
     result["lines"] = [display_line(row) for row in result["buses"]]
     result["all_too_early"] = too_early > 0 and not candidates
     if query.get("remember") is True or matched is not None:
@@ -451,8 +591,12 @@ def reply(result):
         return "Сейчас не могу узнать, когда придет автобус."
     lines = result["lines"] or ["Пока не видно, когда придет следующий автобус."]
     if result["problems"] and result["sources"]:
-        checked = [s.get("platform") or s["name"] for s in result["sources"].values()]
-        lines = lines + ["Проверены только " + ", ".join(checked) + "."]
+        checked = [s.get("stop_label") or s.get("platform") or s["name"]
+                   for s in result["sources"].values()]
+        if len(checked) == 1 and checked[0].startswith("Остановка "):
+            lines = lines + ["Проверена только " + checked[0].lower() + "."]
+        else:
+            lines = lines + ["Проверены только " + ", ".join(checked) + "."]
     return "\n".join(lines)
 
 
