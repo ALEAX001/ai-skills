@@ -39,7 +39,7 @@ def number(value, limit, required=True):
 
 def get_json(url, *, fresh=True):
     req = Request(url, headers={"Accept": "application/json", "Cache-Control": "no-cache"})
-    with build_opener(DirectOnly()).open(req, timeout=5) as response:
+    with build_opener(DirectOnly()).open(req, timeout=10) as response:
         if fresh and int(response.headers.get("Age") or 0) != 0:
             raise ValueError("Cached result")
         data = json.loads(response.read(2_000_000))

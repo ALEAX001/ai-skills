@@ -8,7 +8,7 @@
 
 | Проект | Что умеет | Версия | Скачать |
 | --- | --- | --- | --- |
-| <img src="projects/pora/assets/bus.png" width="36" alt=""> **[Пора](projects/pora/)** | Показывает ближайшие автобусы на вашей остановке в Москве. | [1.4.1](https://github.com/ALEAX001/ai-skills/releases/tag/pora-v1.4.1) | [ZIP для установки](https://github.com/ALEAX001/ai-skills/releases/download/pora-v1.4.1/pora-1.4.1.zip) |
+| <img src="projects/pora/assets/bus.png" width="36" alt=""> **[Пора](projects/pora/)** | Показывает ближайшие автобусы на вашей остановке в Москве. | [1.4.3](https://github.com/ALEAX001/ai-skills/releases/tag/pora-v1.4.3) | [ZIP для установки](https://github.com/ALEAX001/ai-skills/releases/download/pora-v1.4.3/pora-1.4.3.zip) |
 
 ## Как скачать и обновить
 
