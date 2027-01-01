@@ -43,7 +43,7 @@ jobs:
           fi
           emulator -list-avds | grep -Fx pora
           if [[ -c /dev/kvm && ! -w /dev/kvm ]]; then sudo chown "$(id -u)" /dev/kvm; fi
-          emulator @pora -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator @pora -memory 3072 -cores 2 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           PID=$!
           trap 'tail -20 "$RUNNER_TEMP/emulator.log"; kill "$PID" || true' EXIT
           adb start-server
@@ -53,12 +53,17 @@ jobs:
             sleep 2
           done
           timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell settings put global device_provisioned 1
+          adb shell settings put secure user_setup_complete 1
+          adb shell settings put system screen_off_timeout 600000
+          adb shell wm dismiss-keyguard
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb install out/Pora-*.apk
-          python3 tests/device.py || { adb logcat -d -b crash -t 65; exit 1; }
+          adb shell am start -W -n app.pora/.MainActivity
+          python3 tests/device.py || { adb logcat -d -b crash -t 65; adb logcat -d -s AndroidRuntime:E | tail -80; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

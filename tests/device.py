@@ -72,7 +72,7 @@ def swipe(node):
           x, top + (bottom - top) // 5, 270)
 
 
-def wait(predicate, description, scroll=False, timeout=28):
+def wait(predicate, description, scroll=False, timeout=38):
     deadline = time.monotonic() + timeout
     last = ""
     while time.monotonic() < deadline:
@@ -81,6 +81,16 @@ def wait(predicate, description, scroll=False, timeout=28):
         except (RuntimeError, ET.ParseError) as error:
             last = str(error)
             continue
+        # A fresh AOSP image can put a Quickstep ANR on top of a healthy activity.
+        # Never dismiss an error in the actual app under test.
+        if find(root, lambda n: "Quickstep" in label(n) and "responding" in label(n)) is not None:
+            button = find(root, lambda n: n.get("resource-id") == "android:id/aerr_close"
+                          or label(n) == "Close app")
+            if button is not None:
+                print("Closing hung AOSP launcher", flush=True)
+                tap(button)
+                launch()
+                continue
         node = find(root, predicate)
         if node is not None:
             return node
@@ -113,6 +123,7 @@ def test(sdk, offline):
     screenshot("01-start")
     tap(field)
     shell("input", "text", "90")
+    wait(text("90"), "typed bus number")
     ime = shell("dumpsys", "input_method")
     if re.search(r"mInputShown=true|mIsInputViewShown=true", ime):
         shell("input", "keyevent", "KEYCODE_BACK")
@@ -124,7 +135,7 @@ def test(sdk, offline):
     destination = wait(text("Метро Речной вокзал"), "direct destination", scroll=True)
     screenshot("03-destination")
     tap(destination)
-    wait(text("90"), "bus number on confirmation")
+    wait(text("90"), "bus number on confirmation", scroll=True)
     screenshot("04-confirm")
     choose("Сохранить маршрут")
     if offline:
@@ -143,6 +154,8 @@ def test(sdk, offline):
     enabled = wait(lambda n: is_switch(n) and n.get("checked") == "true",
                    "notifications enabled", scroll=True)
     screenshot("06-enabled")
+    service = shell("dumpsys", "activity", "services", PACKAGE)
+    assert "app.pora/.Alerts" in service and "isForeground=true" in service, "missing foreground board"
     tap(enabled)
     wait(lambda n: is_switch(n) and n.get("checked") == "false",
          "notifications disabled", scroll=True)
