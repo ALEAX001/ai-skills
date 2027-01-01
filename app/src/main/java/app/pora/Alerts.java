@@ -15,7 +15,7 @@ import static app.pora.Models.*;
 /** One quiet card per ordinary trip. No alarms, wake locks, boot jobs or background location. */
 public final class Alerts extends Service {
     static final int ID=10;
-    private static final String CHANNEL="stop_board";
+    static final String CHANNEL="stop_board";
     private static final String OFF="app.pora.OFF", RELOAD="app.pora.RELOAD";
     private static Alerts instance;
     private final Handler timer=new Handler(Looper.getMainLooper());
@@ -31,7 +31,11 @@ public final class Alerts extends Service {
             } else redraw();
         }
     };
-    public static boolean running() {return instance!=null;}
+    public static boolean channelAllowed(Context c) {
+        NotificationChannel board=c.getSystemService(NotificationManager.class).getNotificationChannel(CHANNEL);
+        return board==null || board.getImportance()!=NotificationManager.IMPORTANCE_NONE;
+    }
+    static boolean running() {return instance!=null;}
     static void invalidate() { if(instance!=null) instance.timer.post(instance.tick); }
     @Override public IBinder onBind(Intent intent) {return null;}
     @Override public void onCreate() {
@@ -57,7 +61,7 @@ public final class Alerts extends Service {
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         String a=intent==null?null:intent.getAction();
-        if(OFF.equals(a) || !Monitor.enabled(this) || Monitor.saved(this)==null || !nm.areNotificationsEnabled()) {
+        if(OFF.equals(a) || !Monitor.enabled(this) || Monitor.saved(this)==null || !nm.areNotificationsEnabled() || !channelAllowed(this)) {
             Monitor.enable(this,false);
             shutdown();
             return START_NOT_STICKY;
@@ -67,6 +71,7 @@ public final class Alerts extends Service {
             if(Build.VERSION.SDK_INT>=29) startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             else startForeground(ID,n);
         } catch(IllegalStateException | SecurityException blocked) {
+            Monitor.enable(this,false);
             shutdown();
             return START_NOT_STICKY;
         }
@@ -76,7 +81,8 @@ public final class Alerts extends Service {
     }
     private void redraw() {
         timer.removeCallbacks(tick);
-        if(!Monitor.enabled(this) || !nm.areNotificationsEnabled() || Monitor.saved(this)==null) {
+        if(!Monitor.enabled(this) || !nm.areNotificationsEnabled() || !channelAllowed(this) || Monitor.saved(this)==null) {
+            Monitor.enable(this,false);
             shutdown();return;
         }
         if(!Monitor.awake(this)) return;
@@ -90,7 +96,7 @@ public final class Alerts extends Service {
                 if(item.telemetry==1) next=Math.min(next,(left-1)%60_000L+250L);
             }
         }
-        try { nm.notify(ID,makeCard()); } catch(SecurityException denied){shutdown();return;}
+        try { nm.notify(ID,makeCard()); } catch(SecurityException denied){Monitor.enable(this,false);shutdown();return;}
         timer.postDelayed(tick,Math.max(1000L,next));
     }
     private String clock(long millis) {return time.format(new Date(millis));}

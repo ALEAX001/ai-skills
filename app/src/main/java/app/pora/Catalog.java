@@ -7,6 +7,8 @@ import android.util.JsonReader;
 import org.json.JSONArray;
 import org.json.JSONException;
 
+import java.io.BufferedInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -36,10 +38,31 @@ public final class Catalog extends RouteIndex {
         }
     }
 
+    // Older Android asset packagers strip gzip suffixes; inspect the content as well.
+    private static InputStream open(Context context) throws IOException {
+        InputStream asset;
+        try {
+            asset = context.getAssets().open("catalog.json.gz");
+        } catch (FileNotFoundException stripped) {
+            asset = context.getAssets().open("catalog.json");
+        }
+        BufferedInputStream stream = new BufferedInputStream(asset);
+        try {
+            stream.mark(2);
+            int first = stream.read(), second = stream.read();
+            stream.reset();
+            if (first == 0x1f && second == 0x8b) return new GZIPInputStream(stream, 32768);
+            return stream;
+        } catch (IOException e) {
+            stream.close();
+            throw e;
+        }
+    }
+
     private Catalog(Context context) throws IOException {
-        try (InputStream input = context.getAssets().open("catalog.json.gz");
+        try (InputStream input = open(context);
              JsonReader reader = new JsonReader(new InputStreamReader(
-                     new GZIPInputStream(input, 32768), StandardCharsets.UTF_8))) {
+                     input, StandardCharsets.UTF_8))) {
             List<Path> paths = new ArrayList<>();
             reader.beginObject();
             while (reader.hasNext()) {

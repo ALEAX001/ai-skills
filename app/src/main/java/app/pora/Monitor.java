@@ -88,7 +88,7 @@ public final class Monitor {
     }
 
     public static void enable(Context c, boolean value) {
-        boolean on = value && saved(c)!=null && c.getSystemService(NotificationManager.class)
+        boolean on = value && saved(c)!=null && Alerts.channelAllowed(c) && c.getSystemService(NotificationManager.class)
                 .areNotificationsEnabled();
         if (enabled(c)!=on) prefs(c).edit().putBoolean("notify",on).apply();
         Intent service = new Intent(c, Alerts.class);

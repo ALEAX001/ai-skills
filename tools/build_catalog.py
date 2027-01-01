@@ -75,25 +75,10 @@ def json_array(stream):
 
 def rows(path):
     with payload(path) as (raw, name):
-        if name.lower().endswith(".json"):
-            with io.TextIOWrapper(raw, encoding="utf-8-sig") as src:
-                yield from json_array(src)
-        else:
-            with io.BufferedReader(raw) as buffered:
-                sample = buffered.peek(4096)
-                try:
-                    sample.decode("utf-8-sig")
-                    encoding = "utf-8-sig"
-                except UnicodeDecodeError:
-                    encoding = "cp1251"
-                delim = ";" if b";" in sample.partition(b"\n")[0] else ","
-                with io.TextIOWrapper(buffered, encoding=encoding, newline="") as src:
-                    reader = csv.DictReader(src, delimiter=delim)
-                    for i, row in enumerate(reader):
-                        # Some Moscow CSVs put Russian labels under the field names.
-                        if i == 0 and not str(row.get("global_id", "1")).isdigit():
-                            continue
-                        yield row
+        if not name.lower().endswith(".json"):
+            raise ValueError(f"Expected a JSON export inside {path}")
+        with io.TextIOWrapper(raw, encoding="utf-8-sig") as src:
+            yield from json_array(src)
 
 
 def export_date(path):
@@ -160,19 +145,16 @@ def prepare_stops(path):
 def schedule_rows(path):
     """The large 60661 export from Moscow is a semicolon-delimited CSV."""
     with payload(path) as (raw, name):
-        if name.lower().endswith(".csv"):
-            with io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as src:
-                reader = csv.reader(src, delimiter=";")
-                header = next(reader)
-                trip, point, pos = [header.index(k) for k in ("Trip code", "Stop code", "Number stop")]
-                for i, row in enumerate(reader):
-                    if i == 0 and not row[0].isdigit():
-                        continue
-                    yield row[trip], int(row[point]), int(row[pos])
-        else:
-            with io.TextIOWrapper(raw, encoding="utf-8-sig") as src:
-                for row in json_array(src):
-                    yield str(row["trip_id"]), int(row["stop_id"]), int(row["stop_sequence"])
+        if not name.lower().endswith(".csv"):
+            raise ValueError(f"Expected a CSV export inside {path}")
+        with io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as src:
+            reader = csv.reader(src, delimiter=";")
+            header = next(reader)
+            trip, point, pos = [header.index(k) for k in ("Trip code", "Stop code", "Number stop")]
+            for i, row in enumerate(reader):
+                if i == 0 and not row[0].isdigit():
+                    continue
+                yield row[trip], int(row[point]), int(row[pos])
 
 
 def active_services(calendar, stamp):

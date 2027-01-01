@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
     private static final int HOME = 0, FROM = 1, TO = 2, REVIEW = 3;
     private static final int PERMISSION_REQUEST = 14;
     private static final String POST = "android.permission.POST_NOTIFICATIONS";
-    private static final long REFRESH_MS = 300_000L;
+    private static final long REFRESH_MS = Monitor.PERIOD;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService catalogWorker = Executors.newSingleThreadExecutor();
@@ -201,12 +201,23 @@ public final class MainActivity extends Activity {
         TextView explanation = ui.text(subtitle, 15, SOFT, false);
         ui.add(top, explanation, 8);
         View header = root.getChildAt(0);
+        TextView credit = ui.text("Остановки Москвы  ·  data.mos.ru", 13, BLUE, false);
+        credit.setGravity(Gravity.CENTER);
+        credit.setMinimumHeight(ui.dp(48));
+        ui.tap(credit, PAPER, 12, () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://data.mos.ru/opendata/60662")));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "Не удалось открыть сайт", Toast.LENGTH_SHORT).show();
+            }
+        });
         // Keep the search and results reachable under large keyboards and in landscape.
         View.OnLayoutChangeListener compact = (v, l, t, r, b, ol, ot, or, ob) -> {
             int height = b - t;
             header.setVisibility(height < ui.dp(270) ? View.GONE : View.VISIBLE);
             heading.setVisibility(height < ui.dp(350) ? View.GONE : View.VISIBLE);
             explanation.setVisibility(height < ui.dp(400) ? View.GONE : View.VISIBLE);
+            credit.setVisibility(height < ui.dp(480) ? View.GONE : View.VISIBLE);
         };
         root.addOnLayoutChangeListener(compact);
         top.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -275,6 +286,7 @@ public final class MainActivity extends Activity {
             }
         });
         ui.grow(root, list);
+        if (first) ui.add(root, credit, 0);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -579,7 +591,7 @@ public final class MainActivity extends Activity {
 
         if (!once) {
             LinearLayout row = ui.row();
-            ui.pad(row, 1, 15, 2, 15);
+            ui.pad(row, 1, 10, 2, 0);
             ui.icon(row, ALERT, BLUE, 23);
             ui.gap(row, 10);
             ui.grow(row, ui.text("Уведомления", 17, INK, true));
@@ -596,6 +608,10 @@ public final class MainActivity extends Activity {
             row.addView(notifications, WRAP, WRAP);
             ui.tap(row, PAPER, 16, () -> notifications.performClick());
             ui.add(body, row, 0);
+            TextView note = ui.text("Если включить уведомления, маршрут будет виден на экране блокировки.",
+                    14, SOFT, false);
+            ui.pad(note, 1, 0, 2, 18);
+            ui.add(body, note, 0);
         } else if (Monitor.saved(this) != null) {
             ui.add(body, ui.button("К обычному маршруту", false, BACK, this::onBackPressed), 12);
             ui.gap(body, 4);
@@ -608,9 +624,9 @@ public final class MainActivity extends Activity {
     private String time(long stamp) { return clock.format(new Date(stamp)); }
 
     private String remaining(long eta, long now) {
-        long seconds = (eta - now + 999) / 1000;
-        if (seconds < 60) return "< 1 мин";
-        return ((seconds + 59) / 60) + " мин";
+        long left = eta - now;
+        if (left < 60_000L) return "< 1 мин";
+        return ((left + 59_999L) / 60_000L) + " мин";
     }
 
     private String source(Arrival a) {
@@ -626,7 +642,7 @@ public final class MainActivity extends Activity {
         long stamp = once ? tempUpdated : Monitor.updated(this);
         boolean busy = once ? tempLoading : Monitor.busy();
         String error = once ? tempError : Monitor.error(this);
-        boolean expired = stamp > 0 && (now - stamp >= REFRESH_MS || stamp > now + 60_000L);
+        boolean expired = stamp > 0 && (now - stamp >= REFRESH_MS || stamp > now);
         List<Arrival> data = once ? tempArrivals : Monitor.arrivals(this);
         List<Arrival> future = new ArrayList<>();
         StringBuilder key = new StringBuilder().append(stamp).append(expired).append(busy)
@@ -713,7 +729,7 @@ public final class MainActivity extends Activity {
 
     private boolean canNotify() {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        return nm != null && nm.areNotificationsEnabled()
+        return nm != null && nm.areNotificationsEnabled() && Alerts.channelAllowed(this)
                 && (Build.VERSION.SDK_INT < 33 || checkSelfPermission(POST) == PackageManager.PERMISSION_GRANTED);
     }
 
@@ -742,6 +758,7 @@ public final class MainActivity extends Activity {
         if (code != PERMISSION_REQUEST) return;
         requestingPermission = false;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            if (!Alerts.channelAllowed(this)) { offerSettings(); return; }
             Monitor.enable(this, true);
             Monitor.refresh(this, false);
             updateSwitch(Monitor.enabled(this));
@@ -757,12 +774,22 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Открыть настройки", (dialog, button) -> {
                     try {
                         requestingPermission = true;
-                        Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                        NotificationManager nm = getSystemService(NotificationManager.class);
+                        boolean channel = nm != null && nm.areNotificationsEnabled()
+                                && nm.getNotificationChannel(Alerts.CHANNEL) != null;
+                        Intent i = new Intent(channel ? Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                                : Settings.ACTION_APP_NOTIFICATION_SETTINGS);
                         i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                        if (channel) i.putExtra(Settings.EXTRA_CHANNEL_ID, Alerts.CHANNEL);
                         startActivity(i);
                     } catch (ActivityNotFoundException e) {
-                        requestingPermission = false;
-                        Toast.makeText(this, "Откройте настройки приложения вручную", Toast.LENGTH_SHORT).show();
+                        try {
+                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (ActivityNotFoundException unavailable) {
+                            requestingPermission = false;
+                            Toast.makeText(this, "Откройте настройки приложения вручную", Toast.LENGTH_SHORT).show();
+                        }
                     }
                 }).show();
     }
@@ -825,7 +852,7 @@ public final class MainActivity extends Activity {
             if (!granted && Monitor.enabled(this)) Monitor.enable(this, false);
             requestingPermission = false;
             updateSwitch(Monitor.enabled(this) && granted);
-            Monitor.refresh(this, false);
+            if (temporary == null || Monitor.enabled(this)) Monitor.refresh(this, false);
         }
         main.removeCallbacks(tick);
         main.post(tick);
