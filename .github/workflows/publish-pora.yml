@@ -1,0 +1,43 @@
+name: Publish tested Android alpha
+on:
+  push:
+    branches: [mobile/pora-android]
+    paths: ['android-preview.json']
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'ALEAX001/ai-skills' && github.event.head_commit.message == 'Publish the tested Pora Android alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the tested commit, download its APK and publish a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RUN=$(jq -er '.run' android-preview.json)
+          SHA=$(jq -er '.commit' android-preview.json)
+          APK=Pora-0.1.0-alpha.1.apk
+          TAG=pora-android-v0.1.0-alpha.1
+          [[ "$RUN" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$SHA" = "$(git rev-parse HEAD^)"
+          git diff --exit-code "$SHA" HEAD -- app tools tests build-apk.sh .github/workflows/pora-android.yml
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > "$RUNNER_TEMP/run.json"
+          jq -e --arg sha "$SHA" '.head_sha==$sha and .conclusion=="success" and .head_branch=="mobile/pora-android" and .name=="Build Pora for Android"' "$RUNNER_TEMP/run.json"
+          gh run download "$RUN" -n Pora-Android -D out
+          test -f "out/$APK"
+          test "$(sha256sum "out/$APK" | cut -d' ' -f1)" = "$(jq -er .sha256 android-preview.json)"
+          (cd out && sha256sum "$APK" > "$APK.sha256")
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose "out/$APK"
+          gh release create "$TAG" --title "Пора для Android · 0.1.0 alpha 1" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --notes "Первый тестовый APK для Android 8.0 и новее. Поиск по остановке или номеру автобуса, прямые направления, разовая поездка и уведомления. Сборка подписана временным ключом. Для установки следующей тестовой версии может потребоваться удаление этой версии и повторная настройка. [Исходный код и инструкция](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA) · [Проверка на эмуляторе](https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN)." \
+            "out/$APK" "out/$APK.sha256"
+          gh release view "$TAG" --json url,assets,isPrerelease
