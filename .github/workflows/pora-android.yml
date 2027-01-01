@@ -1,0 +1,34 @@
+name: Build Pora for Android
+on:
+  push:
+    branches: [mobile/pora-android]
+    paths:
+      - 'app/**'
+      - 'tools/**'
+      - 'build-apk.sh'
+      - '.github/workflows/pora-android.yml'
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Android SDK
+        run: |
+          echo "$ANDROID_HOME"
+          ls "$ANDROID_HOME/build-tools"
+          ls "$ANDROID_HOME/platforms"
+          java -version
+      - name: Compile, sign and verify test APK
+        if: hashFiles('build-apk.sh') != ''
+        run: bash build-apk.sh
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('build-apk.sh') != ''
+        with:
+          name: Pora-Android
+          path: out/Pora-*.apk
+          if-no-files-found: error
