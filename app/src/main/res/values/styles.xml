@@ -1,5 +1,5 @@
 <resources>
-    <style name="PoraTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <style name="PoraLight" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#F5F8FC</item>
         <item name="android:colorAccent">#1659D8</item>
         <item name="android:fontFamily">sans</item>
@@ -8,4 +8,14 @@
         <item name="android:navigationBarColor">#F5F8FC</item>
         <item name="android:statusBarColor">#F5F8FC</item>
     </style>
+    <style name="PoraDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101722</item>
+        <item name="android:colorAccent">#93BCFF</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:navigationBarColor">#101722</item>
+        <item name="android:statusBarColor">#101722</item>
+    </style>
+    <style name="PoraTheme" parent="@style/PoraLight"/>
 </resources>

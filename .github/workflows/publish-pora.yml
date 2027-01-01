@@ -25,8 +25,8 @@ jobs:
           set -euo pipefail
           RUN=$(jq -er '.run' android-preview.json)
           SHA=$(jq -er '.commit' android-preview.json)
-          APK=Pora-0.1.0-alpha.1.apk
-          TAG=pora-android-v0.1.0-alpha.1
+          APK=Pora-0.1.0-alpha.2.apk
+          TAG=pora-android-v0.1.0-alpha.2
           [[ "$RUN" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$SHA" = "$(git rev-parse HEAD^)"
           git diff --exit-code "$SHA" HEAD -- app tools tests build-apk.sh .github/workflows/pora-android.yml
@@ -37,7 +37,15 @@ jobs:
           test "$(sha256sum "out/$APK" | cut -d' ' -f1)" = "$(jq -er .sha256 android-preview.json)"
           (cd out && sha256sum "$APK" > "$APK.sha256")
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose "out/$APK"
-          gh release create "$TAG" --title "Пора для Android · 0.1.0 alpha 1" --prerelease --latest=false --target "$GITHUB_SHA" \
-            --notes "Первый тестовый APK для Android 8.0 и новее. Поиск по остановке или номеру автобуса, прямые направления, разовая поездка и уведомления. Сборка подписана временным ключом. Для установки следующей тестовой версии может потребоваться удаление этой версии и повторная настройка. [Исходный код и инструкция](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA) · [Проверка на эмуляторе](https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN)." \
+          gh release create "$TAG" --title "Пора для Android · 0.1.0 alpha 2" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --notes "Для Android 8.0 и новее. **Перед установкой запомните свой маршрут.** У второй альфы другая тестовая подпись. Если установлена первая альфа, её потребуется удалить и выбрать маршрут заново.
+
+          - В шапке приложения можно выбрать системную, светлую или тёмную тему.
+          - После сохранения маршрута уведомление появляется автоматически, если Android разрешает показ. Управление доступно в настройках телефона.
+          - «Только сейчас» переключает уведомление на разовую поездку на 30 минут. Обычный маршрут остаётся сохранённым.
+          - В свёрнутом уведомлении видны два ближайших прибытия. В развёрнутом сначала идут номер и время, затем комментарий. Осталась одна кнопка «Обновить».
+          - «Сохранить маршрут» и «Только сейчас» закреплены под списком.
+
+          [Исходный код и инструкция](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA) · [Проверка на эмуляторе](https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN)." \
             "out/$APK" "out/$APK.sha256"
           gh release view "$TAG" --json url,assets,isPrerelease

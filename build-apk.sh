@@ -23,8 +23,10 @@ gzip -t "$SRC/assets/catalog.json.gz"
 find "$SRC/java" "$T/gen" -name '*.java' -print0 | xargs -0 javac -encoding UTF-8 --release 8 -cp "$ANDROID_JAR" -d "$CLASSES"
 if test -f tests/RouteTests.java; then
   mkdir -p "$T/tests"
-  javac --release 8 -encoding UTF-8 -cp "$CLASSES:$ANDROID_JAR" -d "$T/tests" tests/RouteTests.java
-  java -ea -cp "$T/tests:$CLASSES:$ANDROID_JAR" app.pora.RouteTests
+  javac --release 8 -encoding UTF-8 -cp "$CLASSES:$ANDROID_JAR" -d "$T/tests" tests/*Tests.java
+  for suite in tests/*Tests.java; do
+    java -ea -cp "$T/tests:$CLASSES:$ANDROID_JAR" "app.pora.$(basename "$suite" .java)"
+  done
 fi
 jar cf "$T/code.jar" -C "$CLASSES" .
 "$TOOLS/d8" --min-api 26 --release --lib "$ANDROID_JAR" --output "$T/dex" "$T/code.jar"
@@ -38,7 +40,7 @@ if [[ -z "${PORA_KEYSTORE:-}" && ! -f "$KEY" ]]; then
 fi
 if [[ -n "${PORA_KEYSTORE:-}" ]]; then : "${PORA_PASSWORD:?Missing PORA_PASSWORD}"; fi
 export PORA_PASSWORD="${PORA_PASSWORD:-android}"
-APK="out/Pora-0.1.0-alpha.1.apk"
+APK="out/Pora-0.1.0-alpha.2.apk"
 "$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias "${PORA_ALIAS:-pora}" --ks-pass env:PORA_PASSWORD --out "$APK" "$T/aligned.apk"
 "$TOOLS/apksigner" verify --verbose --print-certs "$APK"
 "$TOOLS/zipalign" -c -p 4 "$APK"

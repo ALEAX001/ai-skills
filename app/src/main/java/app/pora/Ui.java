@@ -1,6 +1,8 @@
 package app.pora;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -8,6 +10,7 @@ import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -19,18 +22,46 @@ import android.widget.TextView;
 
 /** Small view helpers shared by the setup and departures screens. */
 final class Ui {
-    static final int PAPER = 0xFFFFFFFF, INK = 0xFF10223B, SOFT = 0xFF4B617B;
-    static final int BLUE = 0xFF1659D8, TINT = 0xFFEAF2FF, CLOUD = 0xFFF3F6FB;
-    static final int LINE = 0xFFE0E7F1, GREEN = 0xFF006B59, AMBER = 0xFF94520B;
+    final int paper, ink, soft, blue, tint, cloud, line, green, amber, onBlue;
+    private static final String THEME = "theme";
+    private final boolean dark;
     static final int MATCH = -1, WRAP = -2;
     static final int BACK = 1, SEARCH = 2, NEXT = 3, REFRESH = 4, PIN = 5, CLOSE = 6,
-            CHECK = 7, ALERT = 8, CLOCK = 9, EDIT = 10, LOCATION = 11;
+            CHECK = 7, THEME_ICON = 8, CLOCK = 9, EDIT = 10, LOCATION = 11;
     final Activity context;
     private final float density;
 
     Ui(Activity context) {
         this.context = context;
+        int choice = context.getPreferences(Activity.MODE_PRIVATE).getInt(THEME, 0);
+        int mode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        dark = choice == 2 || (choice == 0 && mode == Configuration.UI_MODE_NIGHT_YES);
+        context.setTheme(dark ? R.style.PoraDark : R.style.PoraLight);
+        paper = dark ? 0xFF101722 : 0xFFFFFFFF;
+        ink = dark ? 0xFFF0F5FF : 0xFF10223B;
+        soft = dark ? 0xFFB2C1D7 : 0xFF4B617B;
+        blue = dark ? 0xFF93BCFF : 0xFF1659D8;
+        onBlue = dark ? 0xFF062047 : 0xFFFFFFFF;
+        tint = dark ? 0xFF192E4C : 0xFFEAF2FF;
+        cloud = dark ? 0xFF1E293A : 0xFFF3F6FB;
+        line = dark ? 0xFF34445C : 0xFFE0E7F1;
+        green = dark ? 0xFF68DDC2 : 0xFF006B59;
+        amber = dark ? 0xFFFFC276 : 0xFF94520B;
         density = context.getResources().getDisplayMetrics().density;
+    }
+
+    private void chooseTheme() {
+        int selected = context.getPreferences(Activity.MODE_PRIVATE).getInt(THEME, 0);
+        new AlertDialog.Builder(context)
+                .setTitle("Тема оформления")
+                .setSingleChoiceItems(new String[]{"Системная", "Светлая", "Тёмная"}, selected,
+                        (dialog, choice) -> {
+                            dialog.dismiss();
+                            if (choice == selected) return;
+                            context.getPreferences(Activity.MODE_PRIVATE).edit().putInt(THEME, choice).apply();
+                            context.recreate();
+                        })
+                .show();
     }
 
     int dp(int n) { return Math.round(n * density); }
@@ -39,14 +70,14 @@ final class Ui {
     LinearLayout install() {
         Window w = context.getWindow();
         w.setStatusBarColor(0x00000000);
-        w.setNavigationBarColor(PAPER);
+        w.setNavigationBarColor(paper);
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
-        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        int icons = dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        w.getDecorView().setSystemUiVisibility(icons | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         LinearLayout outer = col();
-        outer.setBackgroundColor(PAPER);
+        outer.setBackgroundColor(paper);
         outer.setGravity(Gravity.CENTER_HORIZONTAL);
         outer.setOnApplyWindowInsetsListener((v, insets) -> {
             v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
@@ -125,9 +156,9 @@ final class Ui {
     }
 
     void tap(View v, int color, int radius, Runnable action) {
-        int touch = color == BLUE ? 0x38FFFFFF : 0x201659D8;
+        int touch = dark ? 0x30A8CBFF : color == blue ? 0x38FFFFFF : 0x201659D8;
         v.setBackground(new RippleDrawable(ColorStateList.valueOf(touch), shape(color, radius),
-                shape(PAPER, radius)));
+                shape(paper, radius)));
         v.setFocusable(true);
         v.setOnClickListener(clicked -> action.run());
     }
@@ -137,7 +168,7 @@ final class Ui {
         b.setGravity(Gravity.CENTER);
         b.setMinimumHeight(dp(52));
         pad(b, 12, 12, 12, 12);
-        int fg = primary ? PAPER : BLUE;
+        int fg = primary ? onBlue : blue;
         if (symbol > 0) {
             icon(b, symbol, fg, 20);
             gap(b, 9);
@@ -145,12 +176,12 @@ final class Ui {
         TextView label = text(title, 16, fg, true);
         label.setGravity(Gravity.CENTER);
         b.addView(label, WRAP, WRAP);
-        tap(b, primary ? BLUE : TINT, 16, action);
+        tap(b, primary ? blue : tint, 16, action);
         return b;
     }
 
     View smallButton(int glyph, String label, Runnable action) {
-        View v = new Symbol(glyph, BLUE);
+        View v = new Symbol(glyph, blue);
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         v.setMinimumHeight(dp(48));
         v.setMinimumWidth(dp(48));
@@ -165,30 +196,36 @@ final class Ui {
 
     void header(LinearLayout root, String contextLabel, Runnable back) {
         LinearLayout bar = row();
-        pad(bar, back == null ? 20 : 6, 8, 20, 8);
+        pad(bar, back == null ? 20 : 6, 8, 6, 8);
         bar.setMinimumHeight(dp(66));
         if (back == null) {
             ImageView image = new ImageView(context);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             image.setImageResource(R.drawable.bus);
-            image.setBackground(shape(BLUE, 11));
+            image.setBackground(shape(blue, 11));
             image.setClipToOutline(true);
             bar.addView(image, dp(36), dp(36));
             gap(bar, 10);
         } else {
             bar.addView(smallButton(BACK, "Назад", back), dp(48), dp(48));
         }
-        grow(bar, text("Пора", 21, INK, true));
-        if (!contextLabel.isEmpty()) bar.addView(text(contextLabel, 14, SOFT, false));
+        bar.addView(text("Пора", 21, ink, true));
+        gap(bar, 8);
+        TextView label = text(contextLabel, 14, soft, false);
+        label.setGravity(Gravity.END);
+        label.setMaxLines(2);
+        label.setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_SP);
+        grow(bar, label);
+        bar.addView(smallButton(THEME_ICON, "Тема оформления", this::chooseTheme), dp(48), dp(48));
         add(root, bar, 0);
     }
 
     TextView badge(String number) {
-        TextView b = text(number, 17, PAPER, true);
+        TextView b = text(number, 17, onBlue, true);
         pad(b, 10, 5, 10, 5);
         b.setGravity(Gravity.CENTER);
         b.setMinWidth(dp(47));
-        b.setBackground(shape(BLUE, 10));
+        b.setBackground(shape(blue, 10));
         return b;
     }
 
@@ -242,11 +279,11 @@ final class Ui {
                 case CHECK:
                     path.moveTo(4, 12); path.lineTo(10, 18); path.lineTo(20, 6);
                     break;
-                case ALERT:
-                    path.moveTo(5, 15); path.lineTo(6, 9);
-                    path.cubicTo(6, 1, 18, 1, 18, 9); path.lineTo(19, 15);
-                    path.lineTo(21, 17); path.lineTo(3, 17); path.close();
-                    c.drawLine(10.5f, 20.5f, 13.5f, 20.5f, pen);
+                case THEME_ICON:
+                    c.drawCircle(12, 12, 8.5f, pen);
+                    pen.setStyle(Paint.Style.FILL);
+                    c.drawArc(3.5f, 3.5f, 20.5f, 20.5f, 90, 180, true, pen);
+                    pen.setStyle(Paint.Style.STROKE);
                     break;
                 case CLOCK:
                     c.drawCircle(12, 12, 9, pen);

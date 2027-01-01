@@ -2,6 +2,7 @@
 """UI smoke test for an emulator with a freshly installed APK. Uses only Python + adb."""
 
 import re
+import shlex
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -10,6 +11,7 @@ from pathlib import Path
 
 PACKAGE = "app.pora"
 ACTIVITY = PACKAGE + "/.MainActivity"
+POST = "android.permission.POST_NOTIFICATIONS"
 SCREENS = Path("out/screens")
 SCREEN_XML = "/sdcard/pora-ui.xml"
 
@@ -50,10 +52,6 @@ def label(node):
 
 def text(value):
     return lambda n: label(n) == value
-
-
-def is_switch(n):
-    return n.get("class") == "android.widget.Switch"
 
 
 def find(root, predicate):
@@ -117,56 +115,110 @@ def launch():
     shell("am", "start", "-W", "-n", ACTIVITY)
 
 
-def test(sdk, offline):
-    launch()
+def review(number, origin, destination):
     field = wait(lambda n: n.get("class") == "android.widget.EditText", "search")
-    screenshot("01-start")
+    if number == "90":
+        screenshot("01-start")
     tap(field)
-    shell("input", "text", "90")
-    wait(text("90"), "typed bus number")
+    shell("input", "text", number)
+    wait(text(number), "typed bus number")
     ime = shell("dumpsys", "input_method")
     if re.search(r"mInputShown=true|mIsInputViewShown=true", ime):
         shell("input", "keyevent", "KEYCODE_BACK")
-    origin = wait(text("Метро Войковская"), "route 90 origin", scroll=True)
-    screenshot("02-origin")
-    tap(origin)
-    # Ensure we are looking at destinations and not the earlier list.
-    wait(lambda n: "Автобус 90 от остановки" in label(n), "route 90 filter")
-    destination = wait(text("Метро Речной вокзал"), "direct destination", scroll=True)
-    screenshot("03-destination")
-    tap(destination)
-    wait(text("90"), "bus number on confirmation", scroll=True)
-    screenshot("04-confirm")
-    choose("Сохранить маршрут")
+    start = wait(text(origin), origin, scroll=True)
+    if number == "90":
+        screenshot("02-origin")
+    tap(start)
+    wait(lambda n: f"Автобус {number} от остановки" in label(n), "line filter")
+    end = wait(text(destination), destination, scroll=True)
+    if number == "90":
+        screenshot("03-destination")
+    tap(end)
+    # Neither action may require scrolling, even on the two-platform route.
+    save = wait(text("Сохранить маршрут"), "pinned save")
+    wait(text("Только сейчас"), "pinned one-off")
+    screenshot("04-confirm" if number == "90" else "10-large-confirm")
+    badge = wait(text(number), "last bus on confirmation", scroll=True)
+    pinned = wait(text("Сохранить маршрут"), "save after scrolling")
+    assert bounds(pinned) == bounds(save), "save moved when scrolling the trip"
+    assert bounds(badge)[3] <= bounds(pinned)[1], "the footer covers the last bus"
+
+
+def check_notification(destination=None, temporary=False):
+    """Wait for the foreground service and the actual AOSP notification to agree."""
+    deadline = time.monotonic() + 18
+    while True:
+        service = shell("dumpsys", "activity", "services", PACKAGE)
+        running = "app.pora/.Alerts" in service and "isForeground=true" in service
+        keys = [k for k in shell("cmd", "notification", "list").splitlines()
+                if f"|{PACKAGE}|" in k]
+        if destination is None and not keys and "app.pora/.Alerts" not in service:
+            return
+        if destination and running and len(keys) == 1:
+            # adb shell joins arguments. Quote the pipes in Android's notification key.
+            card = shell("cmd", "notification", "get", shlex.quote(keys[0]))
+            if destination in card and ("Разовая до " in card) == temporary:
+                actions = re.findall(r'\[\d+\] "([^"]+)" ->', card)
+                assert actions == ["Обновить"], f"unexpected notification actions: {actions}"
+                return keys[0]
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Expected notification for {destination}, temporary={temporary}, "
+                                 f"foreground={running}, keys={keys}")
+        time.sleep(0.5)
+
+
+def theme(option, screenshot_name):
+    tap(wait(lambda n: n.get("content-desc") == "Тема оформления", "theme picker"))
+    choose(option, scroll=False)
+    wait(text("Обновить"), "board after changing theme")
+    screenshot(screenshot_name)
+
+
+def test(sdk, offline):
+    launch()
+    review("90", "Метро Войковская", "Метро Речной вокзал")
+    choose("Сохранить маршрут", scroll=False)
+    if sdk >= 33:
+        tap(wait(lambda n: n.get("resource-id", "").endswith(":id/permission_allow_button"),
+                 "system notification permission on first save"))
     if offline:
         wait(text("Нет свежих данных"), "offline state", timeout=48)
     else:
         wait(text("Обновить"), "arrivals screen")
     screenshot("05-board")
-    toggle = wait(is_switch, "notifications", scroll=True)
-    assert toggle.get("checked") == "false", "notifications should be opt-in"
-    tap(toggle)
+    assert find(tree(), lambda n: n.get("class") == "android.widget.Switch") is None
+    check_notification("Речной вокзал")
+    theme("Тёмная", "06-dark")
+    theme("Системная", "07-system")
+
     if sdk >= 33:
-        allow = wait(lambda n: n.get("resource-id", "").endswith(":id/permission_allow_button")
-                     or (is_switch(n) and n.get("checked") == "true"), "notification permission")
-        if not is_switch(allow):
-            tap(allow)
-    enabled = wait(lambda n: is_switch(n) and n.get("checked") == "true",
-                   "notifications enabled", scroll=True)
-    screenshot("06-enabled")
-    service = shell("dumpsys", "activity", "services", PACKAGE)
-    assert "app.pora/.Alerts" in service and "isForeground=true" in service, "missing foreground board"
-    tap(enabled)
-    wait(lambda n: is_switch(n) and n.get("checked") == "false",
-         "notifications disabled", scroll=True)
+        shell("am", "force-stop", PACKAGE)
+        shell("pm", "revoke", PACKAGE, POST)
+        launch()
+        wait(text("Обновить"), "board with notifications disabled")
+        check_notification()
+        screenshot("08-disabled")
+        shell("pm", "grant", PACKAGE, POST)
+
     shell("am", "force-stop", PACKAGE)
+    shell("settings", "put", "system", "font_scale", "1.5")
     launch()
     wait(text("Метро Войковская"), "saved origin")
     wait(text("Метро Речной вокзал"), "saved destination")
-    wait(text("Обновить"), "saved trip restored", scroll=True)
-    kept = wait(is_switch, "notifications after restart", scroll=True)
-    assert kept.get("checked") == "false", "notifications enabled unexpectedly"
-    screenshot("07-reopened")
+    key = check_notification("Речной вокзал")
+    screenshot("09-reopened")
+    choose("Другая поездка")
+    review("270", "Метро Беломорская", "Метро Ховрино")
+    check_notification("Речной вокзал")
+    choose("Только сейчас", scroll=False)
+    wait(text("Разовая поездка"), "one-off board")
+    assert check_notification("Ховрино", temporary=True) == key
+    screenshot("11-one-off")
+    choose("К обычному маршруту")
+    wait(text("Метро Войковская"), "ordinary trip still saved")
+    wait(text("Метро Речной вокзал"), "ordinary trip destination")
+    assert check_notification("Ховрино", temporary=True) == key
+    screenshot("12-ordinary")
 
 
 def main():
@@ -175,6 +227,7 @@ def main():
     SCREENS.mkdir(parents=True, exist_ok=True)
     sdk = int(shell("getprop", "ro.build.version.sdk"))
     restore_network = False
+    font = shell("settings", "get", "system", "font_scale")
     try:
         if sdk >= 30:
             before = shell("cmd", "connectivity", "airplane-mode")
@@ -192,8 +245,14 @@ def main():
                                            encoding="utf-8")
         raise
     finally:
-        if restore_network:
-            shell("cmd", "connectivity", "airplane-mode", "disable")
+        try:
+            if font == "null":
+                shell("settings", "delete", "system", "font_scale")
+            else:
+                shell("settings", "put", "system", "font_scale", font)
+        finally:
+            if restore_network:
+                shell("cmd", "connectivity", "airplane-mode", "disable")
 
 
 if __name__ == "__main__":
